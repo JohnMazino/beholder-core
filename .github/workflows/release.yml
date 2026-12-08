@@ -1,0 +1,33 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: make cross
+      - name: Archive binaries
+        run: |
+          cd dist
+          tar czf beholder-linux-amd64.tar.gz beholder-linux-amd64
+          tar czf beholder-linux-arm64.tar.gz beholder-linux-arm64
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/beholder-linux-amd64.tar.gz
+            dist/beholder-linux-arm64.tar.gz
+          generate_release_notes: true

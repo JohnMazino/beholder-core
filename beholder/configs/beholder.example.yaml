@@ -1,0 +1,87 @@
+# Beholder agent configuration.
+# Copy to /etc/beholder/beholder.yaml (systemd) or pass with --config.
+# If you put DDNS credentials in network.ddns, keep this file 0600.
+
+server:
+  # Address the API listens on. 0.0.0.0 is required for remote access.
+  listen: "0.0.0.0:8787"
+
+  # Stable hostname the mobile app connects to from the internet.
+  # Use a DDNS hostname for a dynamic public IP, e.g. "myhost.duckdns.org".
+  # Leave empty to auto-detect the public IP and fall back to mDNS.
+  public_host: ""
+
+  # Agent identity, per-device tokens and the TLS keypair live here.
+  state_dir: "/var/lib/beholder"
+
+  # Docker Engine API socket for container metrics.
+  docker_socket: "/var/run/docker.sock"
+
+  # Requests per second per client IP.
+  rate_limit_rps: 20
+
+  # Maximum simultaneous WebSocket clients.
+  max_clients: 100
+
+  # Optional client IP allowlist (IPs or CIDRs). Empty = allow all.
+  allowed_ips: []
+
+  tls:
+    enabled: true
+    # Leave empty to use <state_dir>/cert.pem and <state_dir>/key.pem.
+    cert: ""
+    key: ""
+    min_version: "1.2"      # 1.2 or 1.3
+    client_ca: ""           # set to a CA PEM to require mTLS
+
+network:
+  # Detect the public IP and expose it in /api/v1/info and the QR.
+  public_ip:
+    enabled: true
+    url: "https://api.ipify.org"
+    fallback_urls:
+      - "https://api64.ipify.org"
+      - "https://ifconfig.me/ip"
+      - "https://icanhazip.com"
+    interval: "5m"
+
+  # Update a dynamic DNS record through your provider's update URL.
+  # {ip} is replaced with the detected public IP. If {ip} is missing, the
+  # agent appends ?ip=<detected-ip> (GET) or a form body (POST).
+  ddns:
+    enabled: false
+    hostname: "myhost.duckdns.org"
+    method: "GET"           # GET or POST
+    verify: true
+    headers: {}
+    update_url: "https://example.com/ddns?host=myhost&token=SECRET&ip={ip}"
+    interval: "5m"
+
+  # Advertise a stable beholder-<server-id>.local name and
+  # _beholder._tcp service on the local network.
+  mdns:
+    enabled: true
+    service: "_beholder._tcp"
+    interval: "60s"
+
+collection:
+  # Base snapshot / WebSocket push interval.
+  interval: "2s"
+  # Slow collectors are cached; these are their refresh intervals.
+  docker_interval: "5s"
+  gpu_interval: "5s"
+  process_interval: "10s"
+  service_interval: "30s"
+  smart_interval: "5m"
+  top_processes: 10         # 0 disables process collection
+  collect_services: true    # collect failed systemd services
+
+# Alerts are computed by the agent and included in every snapshot.
+thresholds:
+  cpu_percent: 90
+  mem_percent: 90
+  temp_c: 85
+  disk_percent: 90
+
+logging:
+  level: "info" # debug, info, warn, error

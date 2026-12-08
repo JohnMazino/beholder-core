@@ -1,0 +1,22 @@
+[Unit]
+Description=Beholder Linux monitoring agent
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/beholder run --config /etc/beholder/beholder.yaml
+Restart=on-failure
+RestartSec=5
+StateDirectory=beholder
+StateDirectoryMode=0700
+# Root is the simplest way to read sensors/GPU data and the Docker socket.
+# For an unprivileged setup: create a user in the "docker" group, set User=,
+# and make sure /var/lib/beholder is writable by that user.
+User=root
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

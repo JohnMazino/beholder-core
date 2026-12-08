@@ -1,0 +1,10 @@
+/bin/
+/dist/
+/.idea/
+/beholder/beholder
+*.test
+/qr.png
+/tmp/
+*.deb
+*.rpm
+*.tar.gz

@@ -1,0 +1,27 @@
+name: beholder
+arch: amd64
+platform: linux
+version: ${VERSION}
+section: admin
+priority: optional
+maintainer: John Mazino <john@localhost>
+description: |
+  Linux server monitoring agent with HTTPS/WebSocket API, QR pairing,
+  mDNS, optional DDNS, Docker/GPU metrics and a Prometheus exporter.
+license: MIT
+contents:
+  - src: dist/beholder-linux-amd64
+    dst: /usr/bin/beholder
+  - src: beholder/packaging/beholder.service
+    dst: /usr/lib/systemd/system/beholder.service
+  - src: beholder/configs/beholder.example.yaml
+    dst: /usr/share/beholder/beholder.example.yaml
+overrides:
+  arm64:
+    contents:
+      - src: dist/beholder-linux-arm64
+        dst: /usr/bin/beholder
+      - src: beholder/packaging/beholder.service
+        dst: /usr/lib/systemd/system/beholder.service
+      - src: beholder/configs/beholder.example.yaml
+        dst: /usr/share/beholder/beholder.example.yaml

@@ -1,0 +1,63 @@
+# Maintainer: Your Name <you@example.com>
+#
+# AUR package for the Beholder Linux monitoring agent (VCS build).
+# Before publishing:
+#   1. Push this project to a public git repository and set `url` below.
+#   2. Run `makepkg --printsrcinfo > .SRCINFO` in the AUR repo.
+#   3. Push only PKGBUILD and .SRCINFO to the AUR.
+#
+# The package installs the binary and a systemd unit. The config is installed as
+# an example only; create /etc/beholder/beholder.yaml before enabling the unit.
+
+pkgname=beholder-git
+pkgver=r1.0.0
+pkgrel=1
+pkgdesc="Linux server monitoring agent with HTTPS/WebSocket API and QR pairing"
+arch=('x86_64' 'aarch64')
+url="https://github.com/USER/beholder-core"
+license=('MIT')
+depends=()
+makedepends=('go' 'git')
+optdepends=(
+  'docker: Docker container metrics'
+  'nvidia-utils: NVIDIA GPU metrics via nvidia-smi'
+  'smartmontools: SMART disk health'
+  'zfs-utils: ZFS pool health'
+)
+source=("$pkgname::git+${url}.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$srcdir/$pkgname"
+  printf "r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+  cd "$srcdir/$pkgname"
+  export GOPATH="$srcdir/gopath"
+  go mod download
+}
+
+build() {
+  cd "$srcdir/$pkgname"
+  export GOPATH="$srcdir/gopath"
+  export CGO_ENABLED=0
+  go build -trimpath \
+    -ldflags "-s -w -X beholder-core/beholder/internal/buildinfo.Version=$pkgver" \
+    -o beholder ./beholder
+}
+
+check() {
+  cd "$srcdir/$pkgname"
+  export GOPATH="$srcdir/gopath"
+  go test ./...
+}
+
+package() {
+  cd "$srcdir/$pkgname"
+  install -Dm755 beholder "$pkgdir/usr/bin/beholder"
+  install -Dm644 beholder/packaging/beholder.service \
+    "$pkgdir/usr/lib/systemd/system/beholder.service"
+  install -Dm644 beholder/configs/beholder.example.yaml \
+    "$pkgdir/usr/share/beholder/beholder.example.yaml"
+}
