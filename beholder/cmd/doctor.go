@@ -85,13 +85,24 @@ var doctorCmd = &cobra.Command{
 			}
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		addrs, lookupErr := net.DefaultResolver.LookupHost(ctx, mdnsHost)
-		cancel()
-		if lookupErr != nil {
-			add("mDNS resolve", "warn", lookupErr.Error())
+		if avahiResolve, err := exec.LookPath("avahi-resolve"); err == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			output, resolveErr := exec.CommandContext(ctx, avahiResolve, "-4", "-n", mdnsHost).Output()
+			cancel()
+			if resolveErr != nil {
+				add("mDNS resolve", "warn", resolveErr.Error())
+			} else {
+				add("mDNS resolve", "ok", strings.TrimSpace(string(output)))
+			}
 		} else {
-			add("mDNS resolve", "ok", strings.Join(addrs, ", "))
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			addrs, lookupErr := net.DefaultResolver.LookupHost(ctx, mdnsHost)
+			cancel()
+			if lookupErr != nil {
+				add("mDNS resolve", "warn", lookupErr.Error())
+			} else {
+				add("mDNS resolve", "ok", strings.Join(addrs, ", "))
+			}
 		}
 
 		if details, certErr := store.CertDetails(); certErr != nil {
