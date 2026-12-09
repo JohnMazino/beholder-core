@@ -103,7 +103,9 @@ func (n *Notifier) Handle(ctx context.Context, snapshot metrics.Snapshot) {
 
 	for metric, prev := range n.active {
 		alert, ok := current[metric]
-		if ok && alert.Level == prev.Level && alert.Message == prev.Message {
+		if ok && alert.Level == prev.Level {
+			// The value inside the message changes every tick; only a level
+			// change is a real transition.
 			continue
 		}
 		if levelAtLeast(prev.Level, n.cfg.MinLevel) {
@@ -116,12 +118,20 @@ func (n *Notifier) Handle(ctx context.Context, snapshot metrics.Snapshot) {
 
 	for metric, alert := range current {
 		prev, exists := n.active[metric]
-		if exists && prev.Level == alert.Level && prev.Message == alert.Message {
+		if exists && prev.Level == alert.Level {
+			if prev.Message != alert.Message {
+				n.active[metric] = activeAlert{
+					Level:   alert.Level,
+					Message: alert.Message,
+				}
+				changed = true
+			}
 			last := n.lastSent[metric]
 			if last.IsZero() || now.Sub(last) >= n.cfg.Cooldown.Std() {
 				if levelAtLeast(alert.Level, n.cfg.MinLevel) {
 					n.send(ctx, formatAlert(snapshot.Server.Name, alert))
 					n.lastSent[metric] = now
+					changed = true
 				}
 			}
 			continue

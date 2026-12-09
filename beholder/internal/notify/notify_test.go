@@ -56,7 +56,10 @@ func TestTelegramAlertTransitions(t *testing.T) {
 	}
 
 	n.Handle(context.Background(), critical)
-	n.Handle(context.Background(), critical) // inside cooldown, no new message
+	// Same metric and level with a changed value must not produce a resolve
+	// and a new alert on every metrics tick.
+	critical.Alerts[0].Message = "CPU 96%"
+	n.Handle(context.Background(), critical)
 
 	mu.Lock()
 	got := len(messages)
@@ -83,6 +86,9 @@ func TestTelegramAlertTransitions(t *testing.T) {
 	}
 	if !strings.Contains(messages[1], "Resolved") {
 		t.Fatalf("unexpected resolve message: %q", messages[1])
+	}
+	if !strings.Contains(messages[1], "CPU 96%") {
+		t.Fatalf("resolve message should use the latest value: %q", messages[1])
 	}
 }
 
