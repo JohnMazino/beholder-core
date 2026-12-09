@@ -268,6 +268,16 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	if snapshot := s.Current(); snapshot != nil {
 		response["collector_status"] = snapshot.CollectorStatus
 	}
+	if tokenInfo, ok := tokenFromContext(r.Context()); ok {
+		tokenResponse := map[string]any{
+			"id":     tokenInfo.ID,
+			"device": tokenInfo.Device,
+		}
+		if tokenInfo.ExpiresAt != nil {
+			tokenResponse["expires_at"] = tokenInfo.ExpiresAt.UTC().Format(time.RFC3339)
+		}
+		response["token"] = tokenResponse
+	}
 	s.infoMu.RLock()
 	provider := s.infoExtra
 	s.infoMu.RUnlock()
@@ -290,6 +300,13 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, snapshot)
 }
 
+type tokenContextKey struct{}
+
+func tokenFromContext(ctx context.Context) (state.Token, bool) {
+	token, ok := ctx.Value(tokenContextKey{}).(state.Token)
+	return token, ok
+}
+
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ip := clientIP(r)
@@ -304,14 +321,16 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 			// clients cannot set headers. REST endpoints require the header.
 			token = r.URL.Query().Get("token")
 		}
-		if !s.store.ValidateToken(token) {
+		tokenInfo, ok := s.store.ValidateTokenInfo(token)
+		if !ok {
 			s.authFailures.fail(ip)
 			s.log.Warn("authentication failed", "ip", ip, "path", r.URL.Path)
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
 		s.authFailures.success(ip)
-		next(w, r)
+		ctx := context.WithValue(r.Context(), tokenContextKey{}, tokenInfo)
+		next(w, r.WithContext(ctx))
 	}
 }
 

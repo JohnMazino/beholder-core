@@ -54,6 +54,37 @@ func TestTokens(t *testing.T) {
 	}
 }
 
+func TestValidateTokenInfo(t *testing.T) {
+	store, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("open state: %v", err)
+	}
+
+	token, err := store.AddTokenWithTTL("phone", time.Hour)
+	if err != nil {
+		t.Fatalf("add token: %v", err)
+	}
+	info, ok := store.ValidateTokenInfo(token.Token)
+	if !ok {
+		t.Fatal("issued token does not validate")
+	}
+	if info.ID != token.ID || info.Device != "phone" {
+		t.Fatalf("unexpected token info: %+v", info)
+	}
+	if info.ExpiresAt == nil {
+		t.Fatal("expected an expiry time")
+	}
+
+	expired, err := store.AddTokenWithTTL("tablet", time.Millisecond)
+	if err != nil {
+		t.Fatalf("add expiring token: %v", err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	if _, ok := store.ValidateTokenInfo(expired.Token); ok {
+		t.Fatal("expired token validated")
+	}
+}
+
 func TestCertificateCoverageAndRegeneration(t *testing.T) {
 	store, err := Open(t.TempDir())
 	if err != nil {

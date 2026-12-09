@@ -68,6 +68,36 @@ func testSnapshot() metrics.Snapshot {
 	}
 }
 
+func TestInfoIncludesTokenMetadata(t *testing.T) {
+	_, ts, token := newTestServer(t)
+
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/info", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("info request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("info status = %d, want 200", resp.StatusCode)
+	}
+
+	var payload map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode info: %v", err)
+	}
+	tokenInfo, ok := payload["token"].(map[string]any)
+	if !ok {
+		t.Fatalf("token metadata missing: %#v", payload["token"])
+	}
+	if tokenInfo["device"] != "test" {
+		t.Fatalf("token device = %v, want test", tokenInfo["device"])
+	}
+	if _, exists := tokenInfo["expires_at"]; exists {
+		t.Fatalf("unexpected expiry for non-expiring token: %v", tokenInfo["expires_at"])
+	}
+}
+
 func TestHealthAndAuth(t *testing.T) {
 	_, ts, token := newTestServer(t)
 

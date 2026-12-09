@@ -146,15 +146,22 @@ func (s *Store) AddTokenWithTTL(device string, ttl time.Duration) (Token, error)
 }
 
 func (s *Store) ValidateToken(token string) bool {
+	_, ok := s.ValidateTokenInfo(token)
+	return ok
+}
+
+// ValidateTokenInfo validates the token and returns its metadata, including
+// the optional expiry time. Expired tokens are rejected.
+func (s *Store) ValidateTokenInfo(token string) (Token, bool) {
 	if token == "" {
-		return false
+		return Token{}, false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	tokens, err := readTokens(s.tokensPath())
 	if err != nil {
-		return false
+		return Token{}, false
 	}
 	now := time.Now()
 	for _, t := range tokens {
@@ -162,10 +169,10 @@ func (s *Store) ValidateToken(token string) bool {
 			continue
 		}
 		if subtle.ConstantTimeCompare([]byte(token), []byte(t.Token)) == 1 {
-			return true
+			return t, true
 		}
 	}
-	return false
+	return Token{}, false
 }
 
 func (s *Store) ListTokens() ([]Token, error) {
