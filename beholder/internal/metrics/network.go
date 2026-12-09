@@ -43,6 +43,7 @@ func (c *Collector) collectNetwork(now time.Time) ([]NetworkInfo, error) {
 		if iface, ok := ifaceState[ct.Name]; ok {
 			info.Up = hasFlag(iface.Flags, "up")
 			info.MTU = iface.MTU
+			info.MAC = iface.HardwareAddr
 		}
 		if prev, ok := c.prevNet[ct.Name]; ok && elapsed > 0 {
 			if ct.BytesRecv >= prev.rx {

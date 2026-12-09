@@ -7,6 +7,7 @@
 - Token metadata (device and expiry) in `/api/v1/info`.
 - Opt-in Docker and systemd actions: start/stop/restart, journal logs.
 - Action allowlists and append-only `audit.log`.
+- Network interfaces expose their MAC address for Wake-on-LAN.
 - Protocol documentation for token metadata and action endpoints.
 
 ## 0.3.0

@@ -125,6 +125,9 @@ Authenticated. Returns server identity, listen/TLS info, health summary,
 }
 ```
 
+Snapshot network interfaces include an optional `mac` field (used by the mobile
+app for Wake-on-LAN).
+
 ### `GET /api/v1/metrics`
 
 Authenticated. Returns the latest snapshot (see below).

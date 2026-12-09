@@ -109,6 +109,7 @@ type NetworkInfo struct {
 	Iface         string `json:"iface"`
 	Up            bool   `json:"up"`
 	MTU           int    `json:"mtu"`
+	MAC           string `json:"mac,omitempty"`
 	RxBytesPerSec uint64 `json:"rx_bytes_per_sec"`
 	TxBytesPerSec uint64 `json:"tx_bytes_per_sec"`
 	RxTotalBytes  uint64 `json:"rx_total_bytes"`
