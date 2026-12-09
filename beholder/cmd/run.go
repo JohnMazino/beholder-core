@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 
 	"beholder-core/beholder/internal/metrics"
 	"beholder-core/beholder/internal/netmon"
+	"beholder-core/beholder/internal/notify"
 	"beholder-core/beholder/internal/server"
 )
 
@@ -98,9 +100,22 @@ var runCmd = &cobra.Command{
 		srv.SetDockerLogs(func(ctx context.Context, id string, tail int) (string, error) {
 			return metrics.DockerLogs(ctx, cfg.Server.DockerSocket, id, tail)
 		})
+		srv.SetActions(cfg.Actions)
+		srv.SetDockerAction(func(ctx context.Context, id, action string) error {
+			return metrics.DockerAction(ctx, cfg.Server.DockerSocket, id, action)
+		})
+		srv.SetServiceActions(metrics.ServiceAction, metrics.ServiceLogs)
+		srv.SetAuditLog(filepath.Join(cfg.Server.StateDir, "audit.log"))
 
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
+
+		notifier := notify.New(
+			cfg.Notifications,
+			log,
+			filepath.Join(cfg.Server.StateDir, "notify.json"),
+		)
+		go notifier.Run(ctx)
 
 		network := netmon.New(netmon.Options{
 			Config:          cfg.Network,
@@ -121,7 +136,9 @@ var runCmd = &cobra.Command{
 			collect := func() {
 				tickCtx, cancel := context.WithTimeout(ctx, collectTimeout(cfg.Collection.Interval.Std()))
 				defer cancel()
-				srv.Publish(collector.Collect(tickCtx, identity))
+				snapshot := collector.Collect(tickCtx, identity)
+				srv.Publish(snapshot)
+				notifier.Offer(snapshot)
 			}
 
 			collect()

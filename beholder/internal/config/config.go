@@ -39,11 +39,31 @@ func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
 }
 
 type Config struct {
-	Server     ServerConfig     `yaml:"server"`
-	Network    NetworkConfig    `yaml:"network"`
-	Collection CollectionConfig `yaml:"collection"`
-	Thresholds ThresholdsConfig `yaml:"thresholds"`
-	Logging    LoggingConfig    `yaml:"logging"`
+	Server        ServerConfig        `yaml:"server"`
+	Network       NetworkConfig       `yaml:"network"`
+	Collection    CollectionConfig    `yaml:"collection"`
+	Thresholds    ThresholdsConfig    `yaml:"thresholds"`
+	Logging       LoggingConfig       `yaml:"logging"`
+	Notifications NotificationsConfig `yaml:"notifications"`
+	Actions       ActionsConfig       `yaml:"actions"`
+}
+
+type ActionsConfig struct {
+	Enabled           bool     `yaml:"enabled"`
+	AllowedContainers []string `yaml:"allowed_containers"`
+	AllowedServices   []string `yaml:"allowed_services"`
+}
+
+type NotificationsConfig struct {
+	Enabled  bool           `yaml:"enabled"`
+	MinLevel string         `yaml:"min_level"`
+	Cooldown Duration       `yaml:"cooldown"`
+	Telegram TelegramConfig `yaml:"telegram"`
+}
+
+type TelegramConfig struct {
+	BotToken string `yaml:"bot_token"`
+	ChatID   string `yaml:"chat_id"`
 }
 
 type ServerConfig struct {
@@ -175,6 +195,14 @@ func Default() Config {
 			Level:  "info",
 			Format: "text",
 		},
+		Notifications: NotificationsConfig{
+			Enabled:  false,
+			MinLevel: "warn",
+			Cooldown: Duration(15 * time.Minute),
+		},
+		Actions: ActionsConfig{
+			Enabled: false,
+		},
 	}
 }
 
@@ -303,6 +331,18 @@ func (cfg *Config) normalize() {
 	if cfg.Network.MDNS.Interval.Std() < 10*time.Second {
 		cfg.Network.MDNS.Interval = Duration(10 * time.Second)
 	}
+	cfg.Notifications.MinLevel = strings.ToLower(
+		strings.TrimSpace(cfg.Notifications.MinLevel),
+	)
+	if cfg.Notifications.MinLevel == "" ||
+		cfg.Notifications.MinLevel == "warning" {
+		cfg.Notifications.MinLevel = "warn"
+	}
+	if cfg.Notifications.Cooldown.Std() <= 0 {
+		cfg.Notifications.Cooldown = Duration(15 * time.Minute)
+	}
+	cfg.Actions.AllowedContainers = uniqueNonEmpty(cfg.Actions.AllowedContainers)
+	cfg.Actions.AllowedServices = uniqueNonEmpty(cfg.Actions.AllowedServices)
 }
 
 func (cfg Config) Validate() error {
@@ -353,6 +393,19 @@ func (cfg Config) Validate() error {
 	case "1.2", "1.3":
 	default:
 		return fmt.Errorf("server.tls.min_version must be 1.2 or 1.3")
+	}
+	switch cfg.Notifications.MinLevel {
+	case "warn", "critical":
+	default:
+		return fmt.Errorf("notifications.min_level must be warn or critical")
+	}
+	if cfg.Notifications.Enabled {
+		if strings.TrimSpace(cfg.Notifications.Telegram.BotToken) == "" {
+			return fmt.Errorf("notifications.telegram.bot_token is required when notifications are enabled")
+		}
+		if strings.TrimSpace(cfg.Notifications.Telegram.ChatID) == "" {
+			return fmt.Errorf("notifications.telegram.chat_id is required when notifications are enabled")
+		}
 	}
 	return nil
 }

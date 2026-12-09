@@ -43,6 +43,11 @@ var configCheckCmd = &cobra.Command{
 		}
 		fmt.Println()
 		fmt.Printf("  mdns:              %v (%s)\n", cfg.Network.MDNS.Enabled, cfg.Network.MDNS.Service)
+		fmt.Printf("  notifications:     %v (telegram)", cfg.Notifications.Enabled)
+		fmt.Println()
+		fmt.Printf("  actions:           %v\n", cfg.Actions.Enabled)
+		fmt.Printf("  allowed_containers: %s\n", valueOrAll(cfg.Actions.AllowedContainers))
+		fmt.Printf("  allowed_services:   %s\n", valueOrAll(cfg.Actions.AllowedServices))
 		return nil
 	},
 }

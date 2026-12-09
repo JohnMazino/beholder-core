@@ -85,3 +85,23 @@ thresholds:
 
 logging:
   level: "info" # debug, info, warn, error
+
+notifications:
+  # Send alert transitions to Telegram. The agent keeps running when the
+  # mobile app is closed, so this is the reliable way to get notified.
+  enabled: false
+  min_level: "warn"    # warn or critical
+  cooldown: "15m"      # repeat a still-firing alert at most this often
+  telegram:
+    bot_token: ""      # token from @BotFather
+    chat_id: ""        # numeric chat id or @channel name
+    # Test after editing:
+    #   sudo beholder notify test --config /etc/beholder/beholder.yaml
+
+actions:
+  # Allow the mobile app to start/stop/restart containers and systemd units.
+  # Any paired token can perform actions, so enable this deliberately.
+  # Leave the allowlists empty to allow all targets, or list exact names/IDs.
+  enabled: false
+  allowed_containers: []   # e.g. ["web", "db", "*"]
+  allowed_services: []     # e.g. ["nginx.service", "docker.service"]

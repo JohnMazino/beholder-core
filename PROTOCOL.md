@@ -108,6 +108,7 @@ Authenticated. Returns server identity, listen/TLS info, health summary,
   "listen": "0.0.0.0:8787",
   "tls": true,
   "health": {"uptime_sec": 123, "clients": 1, "collectors_ok": true},
+  "token": {"id": "tok_ab12cd34", "device": "phone", "expires_at": "2027-01-01T00:00:00Z"},
   "collector_status": {"cpu": "ok", "...": "..."},
   "network": {
     "public_ip": "203.0.113.10",
@@ -132,6 +133,24 @@ Authenticated. Returns the latest snapshot (see below).
 
 Authenticated. Returns `{"id": "...", "tail": 100, "logs": "..."}`. Requires
 Docker access on the agent.
+
+### `POST /api/v1/docker/{id}/{start|stop|restart}`
+
+Authenticated. Requires `actions.enabled: true` in the agent config. Starts,
+stops or restarts a container. Returns `{"id": "...", "action": "...", "ok": true}`.
+The target must match `actions.allowed_containers` when the list is non-empty.
+All actions are appended to `audit.log` in the state directory.
+
+### `POST /api/v1/services/{name}/{start|stop|restart}`
+
+Authenticated. Requires `actions.enabled: true`. Runs `systemctl` for a unit.
+The unit name must match `actions.allowed_services` when the list is non-empty.
+Unit names are restricted to `[A-Za-z0-9@._:-]+`.
+
+### `GET /api/v1/services/{name}/logs?lines=200`
+
+Authenticated. Returns recent `journalctl` output for a unit:
+`{"name": "...", "lines": 200, "logs": "..."}`.
 
 ### `GET /metrics`
 

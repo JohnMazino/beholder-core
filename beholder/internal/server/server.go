@@ -37,9 +37,14 @@ type Server struct {
 	hub     *hub
 	limiter *limiter
 
-	infoMu     sync.RWMutex
-	infoExtra  func() any
-	dockerLogs func(ctx context.Context, id string, tail int) (string, error)
+	infoMu        sync.RWMutex
+	infoExtra     func() any
+	dockerLogs    func(ctx context.Context, id string, tail int) (string, error)
+	dockerAction  func(ctx context.Context, id, action string) error
+	serviceAction func(ctx context.Context, name, action string) error
+	serviceLogs   func(ctx context.Context, name string, lines int) (string, error)
+	actions       config.ActionsConfig
+	auditPath     string
 
 	allowed      []*net.IPNet
 	authFailures *authGuard
@@ -91,44 +96,249 @@ func (s *Server) SetDockerLogs(provider func(ctx context.Context, id string, tai
 	s.infoMu.Unlock()
 }
 
-func (s *Server) handleDockerLogs(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
+func (s *Server) SetActions(cfg config.ActionsConfig) {
+	s.infoMu.Lock()
+	s.actions = cfg
+	s.infoMu.Unlock()
+}
+
+func (s *Server) SetDockerAction(provider func(ctx context.Context, id, action string) error) {
+	s.infoMu.Lock()
+	s.dockerAction = provider
+	s.infoMu.Unlock()
+}
+
+func (s *Server) SetServiceActions(
+	action func(ctx context.Context, name, action string) error,
+	logs func(ctx context.Context, name string, lines int) (string, error),
+) {
+	s.infoMu.Lock()
+	s.serviceAction = action
+	s.serviceLogs = logs
+	s.infoMu.Unlock()
+}
+
+func (s *Server) SetAuditLog(path string) {
+	s.infoMu.Lock()
+	s.auditPath = path
+	s.infoMu.Unlock()
+}
+
+func (s *Server) handleDocker(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1/docker/")
 	parts := strings.Split(strings.Trim(path, "/"), "/")
-	if len(parts) != 2 || parts[1] != "logs" || parts[0] == "" {
-		writeError(w, http.StatusNotFound, "use /api/v1/docker/{id}/logs")
+	if len(parts) != 2 || parts[0] == "" {
+		writeError(w, http.StatusNotFound, "use /api/v1/docker/{id}/{logs|start|stop|restart}")
 		return
 	}
-	tail := 100
-	if raw := r.URL.Query().Get("tail"); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil {
-			tail = parsed
+	id, operation := parts[0], parts[1]
+
+	if operation == "logs" {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
 		}
+		tail := 100
+		if raw := r.URL.Query().Get("tail"); raw != "" {
+			if parsed, err := strconv.Atoi(raw); err == nil {
+				tail = parsed
+			}
+		}
+
+		s.infoMu.RLock()
+		provider := s.dockerLogs
+		s.infoMu.RUnlock()
+		if provider == nil {
+			writeError(w, http.StatusServiceUnavailable, "docker logs unavailable")
+			return
+		}
+
+		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		defer cancel()
+		logs, err := provider(ctx, id, tail)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id":   id,
+			"tail": tail,
+			"logs": logs,
+		})
+		return
 	}
+
+	if operation == "start" || operation == "stop" || operation == "restart" {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		s.infoMu.RLock()
+		enabled := s.actions.Enabled
+		allowed := targetAllowed(id, s.actions.AllowedContainers)
+		provider := s.dockerAction
+		s.infoMu.RUnlock()
+		if !enabled {
+			s.audit(r, "docker."+operation, id, errors.New("actions disabled"))
+			writeError(w, http.StatusForbidden, "actions are disabled")
+			return
+		}
+		if !allowed {
+			s.audit(r, "docker."+operation, id, errors.New("target not allowed"))
+			writeError(w, http.StatusForbidden, "container is not allowed")
+			return
+		}
+		if provider == nil {
+			writeError(w, http.StatusServiceUnavailable, "docker actions unavailable")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+		defer cancel()
+		err := provider(ctx, id, operation)
+		s.audit(r, "docker."+operation, id, err)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id":     id,
+			"action": operation,
+			"ok":     true,
+		})
+		return
+	}
+
+	writeError(w, http.StatusNotFound, "unknown docker operation")
+}
+
+func (s *Server) handleServices(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/api/v1/services/")
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if len(parts) != 2 || parts[0] == "" {
+		writeError(w, http.StatusNotFound, "use /api/v1/services/{name}/{logs|start|stop|restart}")
+		return
+	}
+	name, operation := parts[0], parts[1]
 
 	s.infoMu.RLock()
-	provider := s.dockerLogs
+	enabled := s.actions.Enabled
+	allowed := targetAllowed(name, s.actions.AllowedServices)
+	actionProvider := s.serviceAction
+	logsProvider := s.serviceLogs
 	s.infoMu.RUnlock()
-	if provider == nil {
-		writeError(w, http.StatusServiceUnavailable, "docker logs unavailable")
+
+	if operation == "logs" {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		if logsProvider == nil {
+			writeError(w, http.StatusServiceUnavailable, "service logs unavailable")
+			return
+		}
+		lines := 200
+		if raw := r.URL.Query().Get("lines"); raw != "" {
+			if parsed, err := strconv.Atoi(raw); err == nil {
+				lines = parsed
+			}
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+		defer cancel()
+		logs, err := logsProvider(ctx, name, lines)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"name":  name,
+			"lines": lines,
+			"logs":  logs,
+		})
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
-	defer cancel()
-	logs, err := provider(ctx, parts[0], tail)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, err.Error())
+	if operation == "start" || operation == "stop" || operation == "restart" {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		if !enabled {
+			s.audit(r, "service."+operation, name, errors.New("actions disabled"))
+			writeError(w, http.StatusForbidden, "actions are disabled")
+			return
+		}
+		if !allowed {
+			s.audit(r, "service."+operation, name, errors.New("target not allowed"))
+			writeError(w, http.StatusForbidden, "service is not allowed")
+			return
+		}
+		if actionProvider == nil {
+			writeError(w, http.StatusServiceUnavailable, "service actions unavailable")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+		defer cancel()
+		err := actionProvider(ctx, name, operation)
+		s.audit(r, "service."+operation, name, err)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"name":   name,
+			"action": operation,
+			"ok":     true,
+		})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"id":   parts[0],
-		"tail": tail,
-		"logs": logs,
-	})
+
+	writeError(w, http.StatusNotFound, "unknown service operation")
+}
+
+func targetAllowed(target string, allowed []string) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	for _, item := range allowed {
+		if item == "*" || item == target {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) audit(r *http.Request, action, target string, actionErr error) {
+	s.infoMu.RLock()
+	path := s.auditPath
+	s.infoMu.RUnlock()
+	if path == "" {
+		return
+	}
+	entry := map[string]any{
+		"time":    time.Now().UTC().Format(time.RFC3339),
+		"ip":      clientIP(r),
+		"action":  action,
+		"target":  target,
+		"success": actionErr == nil,
+	}
+	if actionErr != nil {
+		entry["error"] = actionErr.Error()
+	}
+	data, err := json.Marshal(entry)
+	if err != nil {
+		return
+	}
+	data = append(data, '\n')
+
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		s.log.Warn("audit log write failed", "err", err)
+		return
+	}
+	defer file.Close()
+	if _, err := file.Write(data); err != nil {
+		s.log.Warn("audit log write failed", "err", err)
+	}
 }
 
 // Handler returns the fully wired HTTP handler. Exposed separately so it can be
@@ -140,7 +350,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/metrics", s.auth(s.handleMetrics))
 	mux.HandleFunc("/api/v1/stream", s.auth(s.handleStream))
 	mux.HandleFunc("/metrics", s.auth(s.handlePrometheus))
-	mux.HandleFunc("/api/v1/docker/", s.auth(s.handleDockerLogs))
+	mux.HandleFunc("/api/v1/docker/", s.auth(s.handleDocker))
+	mux.HandleFunc("/api/v1/services/", s.auth(s.handleServices))
 	return s.rateLimit(mux)
 }
 

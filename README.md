@@ -153,6 +153,8 @@ for a complete example. Main sections:
 - `collection` — intervals, top processes, systemd services, SMART interval.
 - `thresholds` — CPU, memory, disk and temperature alerts.
 - `logging` — level.
+- `notifications` — Telegram alerts on alert transitions.
+- `actions` — allow Docker/systemd start/stop/restart (disabled by default).
 
 If the config contains DDNS credentials, keep it `0600`.
 
@@ -174,9 +176,49 @@ beholder tokens revoke-all --yes
 beholder cert info
 beholder cert regenerate
 beholder config check
+beholder notify test              # send a Telegram test message
 beholder doctor [--json]
 beholder --version
 ```
+
+## Telegram notifications
+
+The agent can send alert transitions to Telegram while the mobile app is closed:
+
+```yaml
+notifications:
+  enabled: true
+  min_level: "warn"        # warn or critical
+  cooldown: "15m"          # repeat a still-firing alert at most this often
+  telegram:
+    bot_token: "123456:ABC..."
+    chat_id: "123456789"
+```
+
+Create a bot with `@BotFather`, send it a message, and read `chat_id` from
+`https://api.telegram.org/bot<token>/getUpdates`. Then verify:
+
+```bash
+sudo beholder notify test --config /etc/beholder/beholder.yaml
+```
+
+New alerts, level changes and resolved alerts are sent once; repeats are
+rate-limited by `cooldown`. State is stored in `<state_dir>/notify.json`.
+
+## Actions
+
+Docker and systemd actions are disabled by default:
+
+```yaml
+actions:
+  enabled: true
+  allowed_containers: []   # empty = all, or exact names/IDs, "*" wildcard
+  allowed_services: []     # empty = all, e.g. ["nginx.service"]
+```
+
+Any paired device token can perform actions, so enable this deliberately.
+Every action is written to `<state_dir>/audit.log` with IP, target and result.
+The mobile app asks for confirmation before each action.
 
 `doctor` checks config, public IP, DNS, mDNS, certificate coverage, local API,
 Docker, GPU and collector statuses.
@@ -192,6 +234,9 @@ Authenticated endpoints (except `/api/v1/health`):
 | GET | `/api/v1/metrics` | latest snapshot |
 | GET | `/api/v1/stream` | WebSocket: `hello`, then snapshots, ping/pong |
 | GET | `/api/v1/docker/{id}/logs?tail=100` | container log tail |
+| POST | `/api/v1/docker/{id}/{start,stop,restart}` | container action (opt-in) |
+| POST | `/api/v1/services/{name}/{start,stop,restart}` | systemd action (opt-in) |
+| GET | `/api/v1/services/{name}/logs?lines=200` | journal tail |
 | GET | `/metrics` | Prometheus text format |
 
 Auth: `Authorization: Bearer <token>`. Query token is accepted only for the

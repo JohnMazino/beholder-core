@@ -9,7 +9,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -65,6 +68,138 @@ func testSnapshot() metrics.Snapshot {
 		CollectorStatus: ok,
 		Status:          metrics.StatusOK,
 		Alerts:          []metrics.Alert{},
+	}
+}
+
+func TestDockerActionEndpoint(t *testing.T) {
+	srv, ts, token := newTestServer(t)
+	auditPath := filepath.Join(t.TempDir(), "audit.log")
+	srv.SetAuditLog(auditPath)
+	srv.SetActions(config.ActionsConfig{Enabled: true})
+
+	var mu sync.Mutex
+	var calls []string
+	srv.SetDockerAction(func(ctx context.Context, id, action string) error {
+		mu.Lock()
+		calls = append(calls, id+" "+action)
+		mu.Unlock()
+		return nil
+	})
+
+	do := func(method, path string) *http.Response {
+		req, _ := http.NewRequest(method, ts.URL+path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		return resp
+	}
+
+	resp := do(http.MethodPost, "/api/v1/docker/abc/restart")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("restart status = %d, want 200", resp.StatusCode)
+	}
+	mu.Lock()
+	if len(calls) != 1 || calls[0] != "abc restart" {
+		t.Fatalf("calls = %#v, want [abc restart]", calls)
+	}
+	mu.Unlock()
+
+	audit, err := os.ReadFile(auditPath)
+	if err != nil {
+		t.Fatalf("read audit log: %v", err)
+	}
+	if !strings.Contains(string(audit), `"action":"docker.restart"`) {
+		t.Fatalf("audit log missing action: %s", audit)
+	}
+
+	resp = do(http.MethodGet, "/api/v1/docker/abc/restart")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("GET action status = %d, want 405", resp.StatusCode)
+	}
+
+	srv.SetActions(config.ActionsConfig{Enabled: false})
+	resp = do(http.MethodPost, "/api/v1/docker/abc/restart")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("disabled action status = %d, want 403", resp.StatusCode)
+	}
+}
+
+func TestServiceActionAndLogs(t *testing.T) {
+	srv, ts, token := newTestServer(t)
+	srv.SetActions(config.ActionsConfig{
+		Enabled:         true,
+		AllowedServices: []string{"nginx.service"},
+	})
+
+	var called string
+	srv.SetServiceActions(
+		func(ctx context.Context, name, action string) error {
+			called = name + " " + action
+			return nil
+		},
+		func(ctx context.Context, name string, lines int) (string, error) {
+			return "journal for " + name, nil
+		},
+	)
+
+	req, _ := http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/services/nginx.service/restart",
+		nil,
+	)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("service action: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("service action status = %d, want 200", resp.StatusCode)
+	}
+	if called != "nginx.service restart" {
+		t.Fatalf("called = %q", called)
+	}
+
+	req, _ = http.NewRequest(
+		http.MethodGet,
+		ts.URL+"/api/v1/services/nginx.service/logs?lines=10",
+		nil,
+	)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("service logs: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("service logs status = %d, want 200", resp.StatusCode)
+	}
+	var payload map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		t.Fatalf("decode logs: %v", err)
+	}
+	if payload["logs"] != "journal for nginx.service" {
+		t.Fatalf("logs = %v", payload["logs"])
+	}
+
+	req, _ = http.NewRequest(
+		http.MethodPost,
+		ts.URL+"/api/v1/services/other.service/restart",
+		nil,
+	)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("forbidden service action: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("forbidden service status = %d, want 403", resp.StatusCode)
 	}
 }
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Telegram alert notifications with min level, cooldown and persisted state.
+- `beholder notify test` command.
+- Token metadata (device and expiry) in `/api/v1/info`.
+- Opt-in Docker and systemd actions: start/stop/restart, journal logs.
+- Action allowlists and append-only `audit.log`.
+- Protocol documentation for token metadata and action endpoints.
+
 ## 0.3.0
 
 - Pairing payload v2 with server ID and mDNS-derived host.
