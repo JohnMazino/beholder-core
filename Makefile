@@ -21,8 +21,8 @@ fmt:
 
 cross:
 	mkdir -p dist
-	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/beholder-linux-amd64 $(PKG)
-	GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/beholder-linux-arm64 $(PKG)
+	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS) -X beholder-core/beholder/internal/buildinfo.Version=$(VERSION)" -o dist/beholder-linux-amd64 $(PKG)
+	GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$(LDFLAGS) -X beholder-core/beholder/internal/buildinfo.Version=$(VERSION)" -o dist/beholder-linux-arm64 $(PKG)
 
 packages: cross
 	mkdir -p dist

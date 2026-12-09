@@ -11,6 +11,11 @@ app or Prometheus.
 - **Compact pairing** — binary payload v2, mDNS discovery and auto public IP.
 - **Dynamic addresses** — built-in mDNS name for LAN, optional DDNS for a
   changing public IP.
+- **Telegram alerts** — alert transitions (new, level change, resolved) with
+  cooldown, even when the mobile app is closed.
+- **Opt-in actions** — start/stop/restart Docker containers and systemd units,
+  with allowlists and an append-only audit log.
+- **Wake-on-LAN metadata** — network interfaces expose their MAC addresses.
 - **Prometheus exporter** — `/metrics` for Grafana.
 - **No history on the agent** — the mobile app keeps its own history; the agent
   always serves the latest snapshot and real-time stream.

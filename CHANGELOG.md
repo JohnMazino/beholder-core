@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-12-09
 
 - Telegram alert notifications with min level, cooldown and persisted state.
 - `beholder notify test` command.
